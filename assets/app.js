@@ -159,6 +159,9 @@
     estado.leyendo = true;
     if (!silencioso) mostrar('cargando');
     try {
+      if (/\.(url|lnk)$/i.test(archivo.name) || !/\.xls[xm]$/i.test(archivo.name)) {
+        throw new Error(`«${archivo.name}» es un acceso directo, no el Excel. En SharePoint abre el menú (⌄) junto al nombre de la carpeta del Excel y elige «Agregar acceso directo a Mis archivos» o «Sincronizar»; luego vincula el .xlsx que aparece dentro de esa carpeta en OneDrive.`);
+      }
       const buffer = await archivo.arrayBuffer();
       const libro = await window.LectorXlsx.leer(buffer);
       estado.indice = construir(libro);
