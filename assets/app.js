@@ -273,6 +273,191 @@
     }
   });
 
+  /* ============================================================
+     Microsoft 365 (Graph): inicio de sesión y carga automática
+     La página se registró en Entra ID como "Buscador de Aperturas TI"
+     (aplicación de página única, solo lectura: Files.Read.All delegado).
+     Usa OAuth 2.0 con PKCE, sin secretos. El Excel se descarga por su
+     enlace compartido (/shares/{id}/driveItem), así que basta con tener
+     acceso al archivo aunque no a su carpeta.
+     ============================================================ */
+
+  const MS = {
+    cliente: '9d9ac002-869b-4844-98c4-6ef9d156de19',
+    inquilino: 'bd428504-cfda-4c19-926d-dba7aca5207f',
+    redireccion: 'https://nva-15.github.io/Control_Aperturas/',
+    alcance: 'openid profile offline_access https://graph.microsoft.com/Files.Read.All',
+  };
+  const msAutoridad = `https://login.microsoftonline.com/${MS.inquilino}/oauth2/v2.0`;
+  const msDisponible = urlBuscador.replace(/index\.html$/i, '') === MS.redireccion;
+
+  const b64url = (bytes) => {
+    let s = ''; for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  const aleatorio = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+
+  const leerSesionMs = () => { try { return JSON.parse(localStorage.getItem('buscador-ms') || 'null'); } catch { return null; } };
+  const guardarSesionMs = (s) => { try { if (s) localStorage.setItem('buscador-ms', JSON.stringify(s)); else localStorage.removeItem('buscador-ms'); } catch {} };
+  const msVinculado = () => !!leerSesionMs();
+
+  async function iniciarSesionMs(silencioso = false) {
+    if (!msDisponible) {
+      aviso('El inicio de sesión con Microsoft funciona desde https://nva-15.github.io/Control_Aperturas/', 'bi-exclamation-triangle');
+      return;
+    }
+    const verificador = aleatorio(48);
+    const reto = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verificador)));
+    const st = aleatorio(16);
+    sessionStorage.setItem('buscador-ms-pkce', JSON.stringify({ verificador, st, silencioso }));
+    const p = new URLSearchParams({
+      client_id: MS.cliente, response_type: 'code', response_mode: 'query', redirect_uri: MS.redireccion,
+      scope: MS.alcance, state: st, code_challenge: reto, code_challenge_method: 'S256',
+    });
+    const s = leerSesionMs();
+    if (s && s.usuario) p.set('login_hint', s.usuario);
+    if (silencioso) p.set('prompt', 'none');
+    location.assign(`${msAutoridad}/authorize?${p}`);
+  }
+
+  async function pedirTokenMs(campos) {
+    const r = await fetch(`${msAutoridad}/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: MS.cliente, scope: MS.alcance, ...campos }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.error_description || j.error || 'HTTP ' + r.status); e.codigo = j.error; throw e; }
+    const previa = leerSesionMs() || {};
+    const s = { acceso: j.access_token, vence: Date.now() + ((j.expires_in || 3600) - 120) * 1000, renovar: j.refresh_token || previa.renovar, usuario: previa.usuario, nombre: previa.nombre };
+    if (j.id_token) {
+      try {
+        const c = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(j.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0))));
+        s.usuario = c.preferred_username || s.usuario; s.nombre = c.name || s.nombre;
+      } catch { /* sin datos del usuario */ }
+    }
+    guardarSesionMs(s);
+    return s.acceso;
+  }
+
+  // Devuelve un token válido renovándolo si hace falta; null si hay que volver a iniciar sesión
+  async function tokenMs() {
+    const s = leerSesionMs();
+    if (!s) return null;
+    if (s.acceso && s.vence > Date.now()) return s.acceso;
+    if (!s.renovar) return null;
+    try {
+      return await pedirTokenMs({ grant_type: 'refresh_token', refresh_token: s.renovar });
+    } catch (e) {
+      if (/invalid_grant|interaction_required|login_required/.test(e.codigo || '')) {
+        guardarSesionMs({ usuario: s.usuario, nombre: s.nombre }); // sigue vinculado: se renueva con un redireccionamiento
+        return null;
+      }
+      throw e;
+    }
+  }
+
+  // Al volver de la página de Microsoft (?code=…&state=…)
+  async function completarInicioMs() {
+    const p = new URLSearchParams(location.search);
+    if (!p.has('code') && !p.has('error')) return false;
+    let guardado = null;
+    try { guardado = JSON.parse(sessionStorage.getItem('buscador-ms-pkce') || 'null'); } catch {}
+    sessionStorage.removeItem('buscador-ms-pkce');
+    history.replaceState(null, '', location.pathname + location.hash);
+    if (!guardado || p.get('state') !== guardado.st) return false;
+    if (p.has('error')) {
+      const err = p.get('error');
+      if (!(guardado.silencioso && /login_required|interaction_required|consent_required/.test(err))) {
+        mostrarError('Microsoft no permitió el acceso: ' + (p.get('error_description') || err).split(/\r?\n/)[0]);
+      }
+      return false;
+    }
+    try {
+      await pedirTokenMs({ grant_type: 'authorization_code', code: p.get('code'), redirect_uri: MS.redireccion, code_verifier: guardado.verificador });
+      return true;
+    } catch (e) {
+      mostrarError('No se pudo completar el inicio de sesión con Microsoft: ' + e.message);
+      return false;
+    }
+  }
+
+  async function errorGraph(r) {
+    const j = await r.json().catch(() => ({}));
+    const m = (j.error && j.error.message) || 'HTTP ' + r.status;
+    if (r.status === 403) return 'Tu cuenta no tiene acceso a ese Excel (' + m + ').';
+    if (r.status === 404) return 'No se encontró el Excel con ese enlace. Revisa el enlace en «SharePoint».';
+    return m;
+  }
+
+  let msEtag = null;
+  let msOcupado = false;
+  async function cargarDesdeMicrosoft(silencioso) {
+    if (msOcupado || estado.leyendo) return;
+    const enlace = enlaceSp();
+    if (!enlaceValido(enlace)) {
+      if (!silencioso) { prepararDialogoSp(); $('dialogoSp').showModal(); $('enlaceSp').focus(); aviso('Pega primero el enlace del Excel', 'bi-link-45deg'); }
+      return;
+    }
+    msOcupado = true;
+    try {
+      const token = await tokenMs();
+      if (!token) {
+        if (!silencioso) await iniciarSesionMs(false);
+        else actualizarBotonesMs();
+        return;
+      }
+      const h = { Authorization: 'Bearer ' + token };
+      const base = `https://graph.microsoft.com/v1.0/shares/u!${b64url(new TextEncoder().encode(enlace))}/driveItem`;
+      const rm = await fetch(base, { headers: h });
+      if (!rm.ok) throw new Error(await errorGraph(rm));
+      const meta = await rm.json();
+      if (estado.indice && estado.fuente === 'microsoft' && meta.eTag && meta.eTag === msEtag) {
+        estado.revisadoMs = Date.now();
+        pintarMetaMs();
+        return; // sin cambios
+      }
+      if (!silencioso && !estado.indice) { mostrar('cargando'); $('textoCargando').textContent = 'Descargando el Excel desde Microsoft 365…'; }
+      const url = meta['@microsoft.graph.downloadUrl'];
+      const rd = url ? await fetch(url) : await fetch(base + '/content', { headers: h });
+      if (!rd.ok) throw new Error(await errorGraph(rd));
+      const buffer = await rd.arrayBuffer();
+      const habiaDatos = estado.fuente === 'microsoft' && !!msEtag;
+      msEtag = meta.eTag;
+      estado.revisadoMs = Date.now();
+      await procesarArchivo(new File([buffer], meta.name || 'CONTROL APERTURAS TI.xlsx', { lastModified: Date.parse(meta.lastModifiedDateTime) || Date.now() }), !!estado.indice, 'microsoft');
+      if (habiaDatos) aviso('El Excel cambió en SharePoint: datos actualizados', 'bi-cloud-check');
+    } catch (e) {
+      if (!silencioso) mostrarError('No se pudo leer el Excel desde Microsoft 365: ' + e.message);
+      else console.warn('Microsoft 365:', e);
+    } finally {
+      msOcupado = false;
+    }
+  }
+
+  function pintarMetaMs() {
+    if (estado.fuente !== 'microsoft' || !estado.indice) return;
+    const hora = (ms) => new Date(ms).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+    $('archivoMeta').textContent = 'Microsoft 365 · modificado ' + fechaHora(estado.ultimaModificacion) + ' · revisado ' + hora(estado.revisadoMs || Date.now()) + ' (se actualiza solo)';
+  }
+
+  function actualizarBotonesMs() {
+    const vinculado = msVinculado();
+    const s = leerSesionMs();
+    $('btnMs').innerHTML = vinculado ? '<i class="bi bi-arrow-clockwise"></i> Actualizar' : '<i class="bi bi-microsoft"></i> Microsoft 365';
+    $('btnMs').title = vinculado ? 'Traer ahora la última versión del Excel' : 'Iniciar sesión con Microsoft 365';
+    $('msCuenta').hidden = !vinculado;
+    $('btnSalirMs').hidden = !vinculado;
+    $('msUsuario').textContent = s && (s.nombre || s.usuario) ? (s.nombre || s.usuario) : 'tu cuenta';
+  }
+
+  function cerrarSesionMs() {
+    guardarSesionMs(null);
+    msEtag = null;
+    actualizarBotonesMs();
+    aviso('Se desconectó Microsoft 365 en este navegador', 'bi-box-arrow-right');
+  }
+
   const soportaVinculo = 'showOpenFilePicker' in window;
 
   async function vincular() {
@@ -341,16 +526,19 @@
       const libro = await window.LectorXlsx.leer(buffer);
       estado.indice = construir(libro);
       estado.ultimaModificacion = archivo.lastModified;
-      estado.fuente = origen === 'local' ? 'local' : 'sharepoint';
+      estado.fuente = origen === 'local' ? 'local' : origen === 'microsoft' ? 'microsoft' : origen === 'cache' ? (leerAjuste('buscador-fuente') === 'microsoft' ? 'microsoft' : 'sharepoint') : 'sharepoint';
       try { localStorage.setItem('buscador-fuente', estado.fuente); } catch {}
-      if (origen === 'sharepoint') guardarCache(buffer, archivo.name, archivo.lastModified, recibido);
+      if (origen === 'sharepoint' || origen === 'microsoft') guardarCache(buffer, archivo.name, archivo.lastModified, recibido);
 
       const hora = (ms) => new Date(ms).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
       $('archivoNombre').textContent = archivo.name;
       $('archivoMeta').textContent =
         origen === 'local' ? 'Archivo del equipo · modificado ' + fechaHora(archivo.lastModified) + ' · leído ' + hora(Date.now())
         : origen === 'sharepoint' ? 'SharePoint · modificado ' + fechaHora(archivo.lastModified) + ' · recibido ' + hora(recibido)
+        : origen === 'microsoft' ? ''
+        : estado.fuente === 'microsoft' ? 'Últimos datos guardados (' + fechaHora(recibido) + '). Buscando cambios en Microsoft 365…'
         : 'Últimos datos de SharePoint, recibidos ' + fechaHora(recibido) + '. Pulsa «Actualizar desde SharePoint» para traer los cambios.';
+      if (origen === 'microsoft') pintarMetaMs();
       $('btnRecargar').hidden = !(estado.fuente === 'local' && estado.manejador);
       actualizarBotonesSp();
       prepararFiltros();
@@ -878,8 +1066,29 @@
   });
 
   // Relee el Excel al volver a la ventana y cada minuto (OneDrive lo actualiza en segundo plano)
-  window.addEventListener('focus', () => leerDesdeManejador(true));
-  setInterval(() => { if (document.visibilityState === 'visible') leerDesdeManejador(true); }, 60000);
+  window.addEventListener('focus', () => {
+    if (estado.fuente === 'microsoft' && msVinculado()) {
+      if (!estado.revisadoMs || Date.now() - estado.revisadoMs > 20000) cargarDesdeMicrosoft(true);
+    } else leerDesdeManejador(true);
+  });
+  setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    if (estado.fuente === 'microsoft' && msVinculado()) cargarDesdeMicrosoft(true);
+    else leerDesdeManejador(true);
+  }, 60000);
+
+  // Microsoft 365
+  const usarMs = () => (msVinculado() ? cargarDesdeMicrosoft(false) : (enlaceValido(enlaceSp()) ? iniciarSesionMs(false) : cargarDesdeMicrosoft(false)));
+  $('btnMs').addEventListener('click', usarMs);
+  $('btnMs2').addEventListener('click', usarMs);
+  $('btnMsDialogo').addEventListener('click', () => {
+    const v = $('enlaceSp').value.trim();
+    if (!enlaceValido(v)) { $('enlaceSpError').hidden = false; $('enlaceSp').focus(); return; }
+    guardarAjuste('buscador-enlace-sp', v);
+    $('dialogoSp').close();
+    usarMs();
+  });
+  $('btnSalirMs').addEventListener('click', cerrarSesionMs);
 
   /* ============================================================
      Inicio
@@ -895,6 +1104,17 @@
     $('archivoMeta').textContent = 'Conecta el Excel desde SharePoint o usa un archivo del equipo.';
     actualizarBotonesSp();
 
+    // Vuelta desde el inicio de sesión de Microsoft
+    const vieneDeMs = await completarInicioMs();
+    actualizarBotonesMs();
+    if (vieneDeMs) {
+      sessionStorage.removeItem('buscador-ms-intento');
+      guardarAjuste('buscador-fuente', 'microsoft');
+      await cargarDesdeMicrosoft(false);
+      if (estado.indice) aviso('Conectado con Microsoft 365: el Excel se actualizará solo', 'bi-cloud-check');
+      return;
+    }
+
     // Abierto por el favorito: los datos llegan por mensaje en unos segundos
     if (location.hash === '#sharepoint') {
       mostrar('cargando');
@@ -909,9 +1129,23 @@
       const c = await leerCache();
       if (c && c.buffer && !estado.indice) {
         await procesarArchivo(new File([c.buffer], c.nombre || 'CONTROL APERTURAS TI.xlsx', { lastModified: c.modificado || Date.now() }), false, 'cache', c.recibido);
-        return;
       }
     }
+
+    // Conectado con Microsoft 365: trae la última versión (o renueva la sesión sin pedir nada)
+    if (msVinculado() && msDisponible) {
+      let token = null;
+      try { token = await tokenMs(); } catch { /* sin red */ }
+      if (token) { await cargarDesdeMicrosoft(!!estado.indice); return; }
+      if (!sessionStorage.getItem('buscador-ms-intento')) {
+        sessionStorage.setItem('buscador-ms-intento', '1');
+        await iniciarSesionMs(true); // vuelve en un instante si la sesión de Microsoft sigue abierta
+        return;
+      }
+      if (!estado.indice) aviso('Pulsa «Iniciar sesión con Microsoft 365» para cargar el Excel', 'bi-microsoft');
+      return;
+    }
+    if (estado.indice) return;
 
     if (!soportaVinculo) return;
     let m = null;

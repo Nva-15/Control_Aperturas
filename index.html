@@ -33,7 +33,9 @@
         <div class="archivo-caja">
           <div class="archivo-nombre"><i class="bi bi-file-earmark-spreadsheet"></i><span id="archivoNombre">Sin archivo vinculado</span></div>
           <div class="archivo-meta" id="archivoMeta">Vincula el Excel sincronizado con OneDrive.</div>
+          <div class="archivo-meta" id="msCuenta" hidden><i class="bi bi-person-check"></i> <span id="msUsuario">tu cuenta</span></div>
           <div class="archivo-acciones">
+            <button type="button" class="btn btn-sm btn-oscuro" id="btnMs"><i class="bi bi-microsoft"></i> Microsoft 365</button>
             <button type="button" class="btn btn-sm btn-oscuro" id="btnActualizarSp" hidden><i class="bi bi-cloud-arrow-down"></i> Actualizar desde SharePoint</button>
             <button type="button" class="btn btn-sm btn-oscuro" id="btnRecargar" hidden><i class="bi bi-arrow-clockwise"></i> Recargar</button>
             <button type="button" class="btn btn-sm btn-oscuro" id="btnConfigSp" title="Conexión con SharePoint"><i class="bi bi-microsoft"></i> SharePoint</button>
@@ -91,12 +93,12 @@
           <h2>Conecta el Excel de aperturas</h2>
           <p>El Excel se lee solo en este navegador, en modo lectura; no se sube a ningún servidor.</p>
           <ol class="pasos">
-            <li>Pulsa <strong>Conectar con SharePoint</strong>, pega el enlace del Excel y arrastra el botón <strong>Enviar al buscador</strong> a tu barra de favoritos (solo la primera vez).</li>
-            <li>Pulsa <strong>Actualizar desde SharePoint</strong>: se abre el Excel con tu sesión de Microsoft 365.</li>
-            <li>En esa pestaña, haz clic en el favorito <strong>Enviar al buscador</strong>. Los datos llegan aquí al instante.</li>
+            <li>Pulsa <strong>Iniciar sesión con Microsoft 365</strong> y entra con tu cuenta de NGR (la primera vez te pide el enlace del Excel).</li>
+            <li>Listo: cada vez que abras esta página el Excel se carga solo, y mientras esté abierta revisa los cambios cada minuto.</li>
           </ol>
           <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
-            <button type="button" class="btn btn-primario" id="btnConectarSp"><i class="bi bi-microsoft"></i> Conectar con SharePoint</button>
+            <button type="button" class="btn btn-primario" id="btnMs2"><i class="bi bi-microsoft"></i> Iniciar sesión con Microsoft 365</button>
+            <button type="button" class="btn btn-secundario" id="btnConectarSp"><i class="bi bi-bookmark-star"></i> Usar el favorito de SharePoint</button>
             <button type="button" class="btn btn-secundario" id="btnActualizarSp2" hidden><i class="bi bi-cloud-arrow-down"></i> Actualizar desde SharePoint</button>
             <button type="button" class="btn btn-secundario" id="btnVincular2"><i class="bi bi-folder2-open"></i> Usar un archivo del equipo</button>
             <button type="button" class="btn btn-secundario" id="btnReabrir" hidden><i class="bi bi-unlock"></i> Abrir archivo vinculado</button>
@@ -196,7 +198,7 @@
     <input class="campo mono" id="enlaceSp" placeholder="https://bembos.sharepoint.com/:x:/s/AperturasSistemas/…" autocomplete="off" spellcheck="false">
     <p class="field-error" id="enlaceSpError" hidden>El enlace debe ser de SharePoint (https://…sharepoint.com/…).</p>
 
-    <p class="paso-titulo"><span>2</span> Favorito «Enviar al buscador»</p>
+    <p class="paso-titulo"><span>2</span> Opcional: favorito «Enviar al buscador» (si no usas Microsoft 365)</p>
     <p class="ayuda-texto">Muestra la barra de favoritos con <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> y <strong>arrastra</strong> este botón hasta ella. Solo se hace una vez (si cambias el enlace, vuelve a arrastrarlo).</p>
     <div class="marcador-caja">
       <a class="btn btn-acento" id="marcador" href="#" draggable="true"><i class="bi bi-send"></i> Enviar al buscador</a>
@@ -209,8 +211,10 @@
     <label class="interruptor" style="margin-top:4px"><input type="checkbox" id="guardarCache" checked> Recordar los últimos datos en este equipo (se ven al abrir sin volver a conectar)</label>
   </div>
   <div class="dialogo-pie">
+    <button type="button" class="btn btn-fantasma" id="btnSalirMs" title="Olvidar la sesión de Microsoft 365 en este navegador" style="margin-right:auto"><i class="bi bi-box-arrow-right"></i> Desconectar M365</button>
     <button type="button" class="btn btn-secundario" data-cerrar-dialogo>Cerrar</button>
-    <button type="button" class="btn btn-primario" id="btnAbrirSp"><i class="bi bi-cloud-arrow-down"></i> Actualizar desde SharePoint</button>
+    <button type="button" class="btn btn-secundario" id="btnAbrirSp"><i class="bi bi-bookmark-star"></i> Abrir Excel (favorito)</button>
+    <button type="button" class="btn btn-primario" id="btnMsDialogo"><i class="bi bi-microsoft"></i> Conectar con Microsoft 365</button>
   </div>
 </dialog>
 

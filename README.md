@@ -11,7 +11,15 @@ Pensada para el día a día de TI: encontrar en segundos el segmento de red, el 
 - Los datos llegan **directo desde SharePoint** con el favorito «Enviar al buscador», o desde un Excel del equipo.
 - No usa librerías: el lector de `.xlsx` está escrito a mano (`assets/lector-xlsx.js`).
 
-## Puesta en marcha (directo desde SharePoint)
+## Puesta en marcha (recomendado: Microsoft 365)
+
+1. Abre **https://nva-15.github.io/Control_Aperturas/** (Edge o Chrome).
+2. Pulsa **Iniciar sesión con Microsoft 365**, pega el enlace del Excel la primera vez y entra con tu cuenta de NGR.
+3. Desde entonces, al abrir la página el Excel se descarga solo y, mientras está abierta, revisa cambios cada minuto (solo descarga de nuevo si el archivo cambió).
+
+Usa la aplicación **«Buscador de Aperturas TI»** registrada en Microsoft Entra ID (aplicación de página única, inquilino único, permiso delegado `Files.Read.All`, solo lectura). El inicio de sesión es OAuth 2.0 con PKCE: no hay secretos en el código. El Excel se pide a Microsoft Graph por su enlace compartido, así que basta con tener acceso al archivo. Microsoft renueva la sesión de las aplicaciones de página cada 24 h; la página lo hace sola con un redireccionamiento rápido.
+
+## Alternativa: favorito «Enviar al buscador»
 
 Basta con tener acceso al Excel en SharePoint (aunque sea solo al archivo y no a su carpeta). Se lee en modo lectura con tu propia sesión de Microsoft 365; no hace falta registrar aplicaciones ni pedir permisos.
 
