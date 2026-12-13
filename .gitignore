@@ -1,0 +1,14 @@
+# El Excel de aperturas tiene datos internos y credenciales: nunca se sube al repositorio
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+~$*
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+.claude/

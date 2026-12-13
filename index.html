@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Buscador de Aperturas · Control NGR</title>
+  <link rel="icon" href="assets/logo-ngr.svg" type="image/svg+xml">
+  <script>
+    // Aplica el tema guardado antes de pintar (evita parpadeo)
+    (function () { try { var t = localStorage.getItem('tema'); var d = t ? t === 'oscuro' : matchMedia('(prefers-color-scheme: dark)').matches; if (d) document.documentElement.classList.add('dark'); } catch (e) {} })();
+  </script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5/index.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="assets/estilos.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- Menú lateral: archivo y filtros -->
+  <aside class="lateral" aria-label="Archivo y filtros">
+    <div class="lateral-cabecera">
+      <img src="assets/logo-ngr.svg" alt="">
+      <div class="lateral-marca">
+        <strong>Control Aperturas</strong>
+        <span>Infraestructura NGR</span>
+      </div>
+    </div>
+
+    <div class="lateral-cuerpo">
+      <div class="lateral-grupo" style="margin-top:6px">
+        <p class="lateral-titulo">Archivo</p>
+        <div class="lateral-separador"></div>
+        <div class="archivo-caja">
+          <div class="archivo-nombre"><i class="bi bi-file-earmark-spreadsheet"></i><span id="archivoNombre">Sin archivo vinculado</span></div>
+          <div class="archivo-meta" id="archivoMeta">Vincula el Excel sincronizado con OneDrive.</div>
+          <div class="archivo-acciones">
+            <button type="button" class="btn btn-sm btn-oscuro" id="btnRecargar" hidden><i class="bi bi-arrow-clockwise"></i> Recargar</button>
+            <button type="button" class="btn btn-sm btn-oscuro" id="btnVincular"><i class="bi bi-link-45deg"></i> <span>Vincular archivo</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div id="filtros" hidden>
+        <div class="lateral-grupo">
+          <p class="lateral-titulo">Estado <button type="button" data-todos="estado">Todos</button></p>
+          <div class="lateral-separador"></div>
+          <div id="filtroEstado"></div>
+        </div>
+        <div class="lateral-grupo">
+          <p class="lateral-titulo">Marca <button type="button" data-todos="marca">Todas</button></p>
+          <div class="lateral-separador"></div>
+          <div id="filtroMarca"></div>
+        </div>
+        <div class="lateral-grupo">
+          <p class="lateral-titulo">Hojas <button type="button" data-todos="hoja">Todas</button></p>
+          <div class="lateral-separador"></div>
+          <div id="filtroHoja"></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="contenido">
+    <header class="barra">
+      <button type="button" class="btn-icono solo-movil" id="btnMenu" aria-label="Abrir filtros"><i class="bi bi-list" style="font-size:20px"></i></button>
+      <div class="buscar">
+        <i class="bi bi-search"></i>
+        <input class="campo" id="busqueda" type="search" autocomplete="off" spellcheck="false"
+               placeholder="Buscar en todas las hojas: marca, local, base, IP, código…" aria-label="Buscar">
+        <kbd>/</kbd>
+      </div>
+      <span class="espacio"></span>
+      <button type="button" class="btn-icono" id="btnTema" title="Cambiar tema" aria-label="Cambiar tema"><i class="bi bi-moon-stars"></i></button>
+    </header>
+
+    <main class="pagina">
+      <div class="cabecera-pagina">
+        <div>
+          <h1 class="titulo-pagina">Buscador de aperturas</h1>
+          <p class="subtitulo-pagina">Todas las hojas del control de aperturas TI, incluidas las ocultas, en una sola búsqueda.</p>
+        </div>
+        <button type="button" class="btn btn-excel" id="btnExportar" hidden><i class="bi bi-file-earmark-excel"></i> Exportar resultados</button>
+      </div>
+
+      <!-- Sin archivo -->
+      <section class="tarjeta" id="estadoInicial">
+        <div class="vacio-estado">
+          <i class="bi bi-cloud-arrow-down"></i>
+          <h2>Vincula el Excel de aperturas</h2>
+          <p>El archivo se lee solo en este navegador; no se sube a ningún servidor.</p>
+          <ol class="pasos">
+            <li>En SharePoint, abre la biblioteca del sitio <strong>AperturasSistemas</strong> y pulsa <strong>Sincronizar</strong>. OneDrive copiará la carpeta en tu PC y la mantendrá al día.</li>
+            <li>En el Explorador de Windows, clic derecho sobre <strong>CONTROL APERTURAS TI.xlsx</strong> → <strong>Mantener siempre en este dispositivo</strong>.</li>
+            <li>Pulsa <strong>Vincular archivo</strong> y elige ese Excel. El buscador lo recordará y leerá la última versión cada vez que lo abras.</li>
+          </ol>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+            <button type="button" class="btn btn-primario" id="btnVincular2"><i class="bi bi-link-45deg"></i> Vincular archivo</button>
+            <button type="button" class="btn btn-secundario" id="btnReabrir" hidden><i class="bi bi-unlock"></i> Abrir archivo vinculado</button>
+          </div>
+          <p style="font-size:12px;margin-top:6px">También puedes arrastrar el Excel a esta ventana.</p>
+        </div>
+      </section>
+
+      <!-- Cargando -->
+      <section class="tarjeta" id="estadoCargando" hidden>
+        <div class="vacio-estado"><span class="spinner"></span><p id="textoCargando">Leyendo el Excel…</p></div>
+      </section>
+
+      <div class="alerta alerta-error" id="estadoError" hidden style="margin-bottom:16px">
+        <i class="bi bi-exclamation-octagon"></i><div id="textoError"></div>
+      </div>
+
+      <!-- Resultados -->
+      <section id="estadoDatos" hidden>
+        <div class="indicadores" id="indicadores"></div>
+
+        <div class="ayuda">
+          <span>Búsquedas rápidas:</span>
+          <button type="button" data-ejemplo="base:112">base:112</button>
+          <button type="button" data-ejemplo="marca:dunkin">marca:dunkin</button>
+          <button type="button" data-ejemplo="ip:10.90">ip:10.90</button>
+          <button type="button" data-ejemplo="aws:109">aws:109</button>
+          <button type="button" data-ejemplo="&quot;km 40&quot;">"km 40"</button>
+          <span>· Varias palabras = todas deben coincidir.</span>
+        </div>
+
+        <div class="tarjeta">
+          <div class="pestanas" id="vistas" role="tablist" style="padding:0 12px"></div>
+          <div class="tabla-envoltura">
+            <table class="tabla">
+              <thead><tr id="tablaCabecera"></tr></thead>
+              <tbody id="tablaCuerpo"></tbody>
+            </table>
+            <div class="vacio-estado" id="sinResultados" hidden>
+              <i class="bi bi-funnel"></i><p>No hay registros con esa búsqueda o filtros.</p>
+            </div>
+          </div>
+          <div class="pie-tabla">
+            <span id="pieTexto"></span>
+            <button type="button" class="btn btn-sm btn-secundario" id="btnMas" hidden>Mostrar más</button>
+          </div>
+        </div>
+
+        <section class="tarjeta" id="otrasHojas" style="margin-top:20px" hidden>
+          <div class="tarjeta-cabecera">
+            <h2 class="tarjeta-titulo"><i class="bi bi-table"></i> Coincidencias en hojas de referencia</h2>
+            <span class="insignia ins-gris" id="otrasCuenta"></span>
+          </div>
+          <div class="tabla-envoltura" style="max-height:360px;min-height:0">
+            <table class="tabla"><thead><tr><th>Hoja</th><th>Fila</th><th>Contenido</th></tr></thead><tbody id="otrasCuerpo"></tbody></table>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Panel de detalle -->
+<div class="fondo-panel" id="fondoPanel" hidden></div>
+<aside class="panel" id="panel" hidden aria-label="Detalle de la tienda">
+  <div class="panel-cabecera">
+    <div class="fila">
+      <h2 id="panelTitulo"></h2>
+      <button type="button" class="btn-icono" id="btnCerrarPanel" aria-label="Cerrar"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="insignias" id="panelInsignias"></div>
+  </div>
+  <div class="panel-herramientas">
+    <div class="buscar-campo"><i class="bi bi-search"></i><input class="campo" id="panelFiltro" placeholder="Filtrar campos" autocomplete="off"></div>
+    <label class="interruptor"><input type="checkbox" id="panelOcultarVacios"> Ocultar PEND / N/A</label>
+    <button type="button" class="btn btn-sm btn-primario" id="btnCopiarFicha"><i class="bi bi-clipboard"></i> Copiar ficha</button>
+  </div>
+  <div class="panel-cuerpo" id="panelCuerpo"></div>
+</aside>
+
+<div class="zona-soltar" id="zonaSoltar" hidden><i class="bi bi-file-earmark-arrow-down"></i>&nbsp; Suelta el Excel para leerlo</div>
+<div class="avisos" id="avisos" aria-live="polite"></div>
+<input type="file" id="entradaArchivo" accept=".xlsx,.xlsm" hidden>
+
+<script src="assets/lector-xlsx.js"></script>
+<script src="assets/indice.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
