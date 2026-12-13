@@ -13,6 +13,8 @@
     indice: null,
     manejador: null,          // FileSystemFileHandle del Excel vinculado
     fuente: null,             // 'sharepoint' | 'local'
+    soloBase: true,           // un número solo muestra primero/solo las tiendas con esa base
+    modoBase: null,
     ultimaModificacion: 0,
     leyendo: false,
     vista: VISTAS[0].id,
@@ -42,7 +44,14 @@
   let reResaltar = null;
   function prepararResaltado() {
     const textos = estado.partes.map((p) => p.texto).filter((t) => t.length > 0);
-    reResaltar = textos.length ? new RegExp('(' + textos.map(patronFlexible).join('|') + ')', 'gi') : null;
+    // Mismas reglas que la búsqueda: números completos y texto al inicio de palabra
+    const conLimites = (t) => {
+      const p = patronFlexible(t);
+      if (/^\d+$/.test(t)) return '(?<![0-9])' + p + '(?![0-9])';
+      if (/^[\d.]+$/.test(t)) return '(?<![0-9.])' + p;
+      return '(?<![A-Za-z0-9À-ÿ])' + p;
+    };
+    reResaltar = textos.length ? new RegExp('(' + textos.map(conLimites).join('|') + ')', 'gi') : null;
   }
   function resaltar(texto) {
     const e = esc(texto);
@@ -421,6 +430,17 @@
     let lista = registros.filter((r) => f.estado.has(r.estado) && f.hoja.has(r.hoja) && (!r.marcaNorm || f.marca.has(r.marcaNorm)));
     lista = filtrar(lista, estado.partes);
 
+    // Un número solo (ej. "225") se entiende como búsqueda de base; el resto queda a un clic
+    estado.modoBase = null;
+    const p0 = estado.partes[0];
+    if (estado.partes.length === 1 && !p0.campo && /^\d+$/.test(p0.texto)) {
+      const base = String(+p0.texto);
+      const deBase = lista.filter((r) => r.baseNum === base);
+      estado.modoBase = { base, nBase: deBase.length, nTodos: lista.length };
+      if (estado.soloBase && deBase.length) lista = deBase;
+      else lista = [...deBase, ...lista.filter((r) => r.baseNum !== base)];
+    }
+
     const { campo, asc } = estado.orden;
     if (campo) {
       const valor = (r) => {
@@ -511,7 +531,20 @@
     return `<td class="${clase}"><span class="celda-clip">${html}</span></td>`;
   }
 
+  function renderAvisoBase() {
+    const m = estado.modoBase;
+    const caja = $('avisoBase');
+    if (!m || !m.nBase || m.nTodos === m.nBase) { caja.hidden = true; return; }
+    caja.hidden = false;
+    caja.innerHTML = estado.soloBase
+      ? `<i class="bi bi-funnel"></i><span>Mostrando las tiendas con <strong>base ${esc(m.base)}</strong> (${m.nBase}).</span>
+         <button type="button" class="btn btn-sm btn-fantasma" data-solo-base="0">Ver también ${m.nTodos - m.nBase} ${m.nTodos - m.nBase === 1 ? 'coincidencia' : 'coincidencias'} en otros campos</button>`
+      : `<i class="bi bi-search"></i><span>Mostrando todo lo que contiene <strong>${esc(m.base)}</strong> (${m.nTodos}); primero las de base ${esc(m.base)}.</span>
+         <button type="button" class="btn btn-sm btn-fantasma" data-solo-base="1">Solo base ${esc(m.base)} (${m.nBase})</button>`;
+  }
+
   function renderTabla() {
+    renderAvisoBase();
     const campos = camposVista();
     $('tablaCabecera').innerHTML =
       `<th data-orden="@hoja">Hoja ${iconoOrden('@hoja')}</th>` +
@@ -537,8 +570,9 @@
 
   function renderReferencias() {
     const libres = estado.partes.filter((p) => !p.campo);
-    if (!libres.length) { $('otrasHojas').hidden = true; return; }
-    const encontradas = estado.indice.referencias.filter((x) => estado.filtros.hoja.has(x.hoja) && libres.every((p) => x.norm.includes(p.texto)));
+    const soloBase = estado.modoBase && estado.modoBase.nBase && estado.soloBase;
+    if (!libres.length || soloBase) { $('otrasHojas').hidden = true; return; }
+    const encontradas = estado.indice.referencias.filter((x) => estado.filtros.hoja.has(x.hoja) && libres.every((p) => window.Indice.contiene(x.norm, p.texto)));
     $('otrasHojas').hidden = !encontradas.length;
     if (!encontradas.length) return;
     $('otrasCuenta').textContent = encontradas.length + ' filas';
@@ -669,6 +703,7 @@
   function cambiarConsulta(valor, inmediato) {
     estado.consulta = valor;
     estado.partes = interpretar(valor);
+    estado.soloBase = true;
     estado.limite = 200;
     history.replaceState(null, '', valor ? '#q=' + encodeURIComponent(valor) : location.pathname + location.search);
     clearTimeout(espera);
@@ -707,6 +742,13 @@
   });
 
   $('btnMas').addEventListener('click', () => { estado.limite += 200; renderTabla(); });
+  $('avisoBase').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-solo-base]');
+    if (!b) return;
+    estado.soloBase = b.dataset.soloBase === '1';
+    estado.limite = 200;
+    renderizar();
+  });
 
   document.querySelector('.lateral').addEventListener('change', (e) => {
     const cb = e.target.closest('input[data-grupo]');

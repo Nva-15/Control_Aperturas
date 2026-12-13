@@ -305,6 +305,14 @@ table.tabla { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .celda-clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 mark { background: color-mix(in srgb, var(--oro-500) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 
+.aviso-base {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 20px;
+  background: var(--oro-50); border-bottom: 1px solid var(--oro-200); font-size: 13px; color: var(--stone-700);
+}
+.aviso-base > i { color: var(--oro-600); }
+.aviso-base strong { color: var(--stone-900); }
+.aviso-base .btn-fantasma { color: var(--vino-700); text-decoration: underline; text-underline-offset: 2px; }
+
 .pie-tabla { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--stone-100); font-size: 13px; color: var(--stone-500); }
 
 .vacio-estado { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 56px 24px; text-align: center; color: var(--stone-500); }

@@ -242,15 +242,35 @@
     return partes;
   }
 
+  /*
+   * Coincidencia "completa", no como trozo suelto:
+   *  - números: no pueden estar pegados a otros dígitos (225 no encuentra 1225 ni 2250,
+   *    pero sí 10.86.225.0 o ADMTIENDA225). Con punto (10.8, 10.90) vale como inicio de una IP.
+   *  - texto: debe coincidir al inicio de una palabra (punta -> Puntamar, no "Ex-punta").
+   */
+  const cacheRe = new Map();
+  function patron(texto) {
+    if (cacheRe.has(texto)) return cacheRe.get(texto);
+    const escapado = texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let fuente;
+    if (/^\d+$/.test(texto)) fuente = '(?<![0-9])' + escapado + '(?![0-9])';
+    else if (/^[\d.]+$/.test(texto)) fuente = '(?<![0-9.])' + escapado; // IP parcial: vale como inicio
+    else fuente = '(?<![A-Z0-9])' + escapado;
+    const re = new RegExp(fuente);
+    cacheRe.set(texto, re);
+    return re;
+  }
+  const contiene = (norm, texto) => patron(texto).test(norm);
+
   function coincide(reg, parte) {
-    if (!parte.campo) return reg.norm.includes(parte.texto);
+    if (!parte.campo) return contiene(reg.norm, parte.texto);
     if (parte.campo === '@hoja') return normalizar(reg.hoja).includes(parte.texto);
     if (parte.campo === '@estado') return normalizar(ESTADOS[reg.estado].titulo).includes(parte.texto);
     if (parte.campo === '@anio') return reg.anio === parte.texto;
     if (parte.campo === 'base') return reg.baseNum === numeroBase(parte.texto) || normalizar(reg.campos.base?.valor).includes(parte.texto);
     if (parte.campo === 'marca') return reg.marcaNorm.includes(marcaNormal(parte.texto));
     const d = reg.campos[parte.campo];
-    return !!d && normalizar(d.valor).includes(parte.texto);
+    return !!d && contiene(normalizar(d.valor), parte.texto);
   }
 
   function filtrar(registros, partes) {
@@ -258,5 +278,5 @@
     return registros.filter((r) => partes.every((p) => coincide(r, p)));
   }
 
-  window.Indice = { construir, interpretar, filtrar, normalizar, marcaNormal, CAMPOS, VISTAS, FICHA_SERVIDOR, ESTADOS };
+  window.Indice = { construir, interpretar, filtrar, normalizar, contiene, patron, marcaNormal, CAMPOS, VISTAS, FICHA_SERVIDOR, ESTADOS };
 })();
