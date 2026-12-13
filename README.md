@@ -8,19 +8,27 @@ Pensada para el día a día de TI: encontrar en segundos el segmento de red, el 
 
 - Es una página HTML independiente con el estilo del sistema Control NGR (colores vino/oro, Inter, Bootstrap Icons, modo claro y oscuro).
 - **El Excel se lee solo en el navegador.** No se sube a ningún servidor y el repositorio no guarda datos (el `.gitignore` bloquea `.xlsx` y `.csv`).
-- El archivo se **vincula una vez**: el buscador recuerda cuál es y, cada vez que se abre, lee la versión más reciente que OneDrive sincronizó desde SharePoint. Mientras la página está abierta, revisa cambios cada minuto y al volver a la ventana.
+- Los datos llegan **directo desde SharePoint** con el favorito «Enviar al buscador», o desde un Excel del equipo.
 - No usa librerías: el lector de `.xlsx` está escrito a mano (`assets/lector-xlsx.js`).
 
-## Puesta en marcha
+## Puesta en marcha (directo desde SharePoint)
 
-1. En SharePoint, abre la biblioteca del sitio **AperturasSistemas** donde está el Excel y pulsa **Sincronizar**. OneDrive crea la carpeta en tu PC y la mantiene al día.
-2. En el Explorador de Windows, clic derecho sobre `CONTROL APERTURAS TI.xlsx` → **Mantener siempre en este dispositivo**.
-3. Abre `index.html` en **Microsoft Edge** o **Google Chrome**.
-4. Pulsa **Vincular archivo** y elige ese Excel.
+Basta con tener acceso al Excel en SharePoint (aunque sea solo al archivo y no a su carpeta). Se lee en modo lectura con tu propia sesión de Microsoft 365; no hace falta registrar aplicaciones ni pedir permisos.
 
-Al volver a abrir la página, el navegador puede pedir un clic en «Abrir archivo vinculado» para dar permiso de lectura.
+1. Abre el buscador desde su dirección web: **https://nva-15.github.io/Control_Aperturas/** (Edge o Chrome).
+2. Pulsa **Conectar con SharePoint** y pega el enlace del Excel (la dirección del navegador al abrirlo, o *Compartir → Copiar vínculo*).
+3. Muestra la barra de favoritos (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>) y **arrastra** el botón **Enviar al buscador** hasta ella. Solo la primera vez.
+4. Para traer datos: pulsa **Actualizar desde SharePoint** → en la pestaña del Excel pulsa el favorito **Enviar al buscador** → los datos aparecen en el buscador.
 
-> Firefox no permite recordar el archivo: ahí hay que elegirlo o arrastrarlo cada vez.
+El favorito también funciona al revés: si ya tienes el Excel abierto en SharePoint, púlsalo y se abre el buscador con los datos.
+
+Los últimos datos recibidos se guardan en el navegador de tu equipo (IndexedDB) para verlos al instante la próxima vez; se puede desactivar en el diálogo de conexión.
+
+> Al abrir `index.html` con doble clic (como archivo local) la conexión con SharePoint no funciona: el navegador no deja que SharePoint le envíe datos a un archivo local. En ese modo solo se puede usar un Excel del equipo.
+
+### Alternativa: un Excel del equipo
+
+**Usar un archivo del equipo** permite elegir un `.xlsx` (por ejemplo, una carpeta sincronizada con OneDrive). El buscador lo recuerda y lo vuelve a leer cuando cambia. Ojo: un «acceso directo» de OneDrive a un archivo es un enlace web (`.url`), no el Excel.
 
 ## Búsqueda
 

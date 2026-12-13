@@ -367,6 +367,35 @@ mark { background: color-mix(in srgb, var(--oro-500) 35%, transparent); color: i
 .relacionada:hover { border-color: var(--vino-200); background: var(--vino-50); }
 .relacionada .texto { flex: 1; min-width: 0; font-size: 13px; }
 
+/* ---------- Diálogo de conexión con SharePoint ---------- */
+
+.dialogo {
+  width: min(620px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--stone-200);
+  border-radius: 14px; background: var(--superficie); color: var(--stone-800); box-shadow: var(--sombra-md);
+}
+.dialogo::backdrop { background: rgb(12 10 9 / .5); backdrop-filter: blur(2px); }
+.dialogo-cabecera { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--stone-100); }
+.dialogo-cabecera h2 { font-size: 17px; display: flex; align-items: center; gap: 8px; }
+.dialogo-cabecera h2 i { color: var(--vino-700); }
+.dialogo-cuerpo { padding: 4px 20px 16px; max-height: 70vh; overflow-y: auto; }
+.dialogo-pie { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--stone-100); }
+.paso-titulo { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; font-weight: 600; color: var(--stone-900); }
+.paso-titulo span {
+  width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--vino-50); color: var(--vino-700); border: 1px solid var(--vino-200); font-size: 12px;
+}
+.ayuda-texto { margin: 0 0 8px; font-size: 13px; color: var(--stone-500); }
+.ayuda-texto kbd, .dialogo kbd {
+  font: 500 11px var(--fuente); border: 1px solid var(--stone-200); border-radius: 5px; padding: 0 5px; background: var(--stone-50); color: var(--stone-700);
+}
+.marcador-caja {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px; border-radius: 10px;
+  border: 1px dashed var(--oro-500); background: var(--oro-50);
+}
+.marcador-caja .btn-acento { cursor: grab; }
+.field-error { margin: 4px 0 0; font-size: 12px; color: var(--rojo-700); }
+.alerta a { color: inherit; font-weight: 600; }
+
 /* ---------- Avisos flotantes ---------- */
 
 .avisos { position: fixed; right: 20px; bottom: 20px; z-index: 100; display: flex; flex-direction: column; gap: 8px; }

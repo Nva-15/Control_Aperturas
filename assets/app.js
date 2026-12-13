@@ -12,6 +12,7 @@
   const estado = {
     indice: null,
     manejador: null,          // FileSystemFileHandle del Excel vinculado
+    fuente: null,             // 'sharepoint' | 'local'
     ultimaModificacion: 0,
     leyendo: false,
     vista: VISTAS[0].id,
@@ -103,6 +104,166 @@
     return new Promise((ok) => { const r = db.transaction('archivo').objectStore('archivo').get('excel'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); });
   }
 
+  /* ============================================================
+     SharePoint: el favorito «Enviar al buscador» descarga el Excel con la
+     sesión del usuario (solo lectura) y lo envía a esta página por postMessage.
+     ============================================================ */
+
+  const esWeb = location.protocol === 'https:' || location.protocol === 'http:';
+  const urlBuscador = location.origin + location.pathname;
+  const RE_ORIGEN_SP = /^https:\/\/[a-z0-9-]+(-my)?\.sharepoint\.com$/i;
+
+  const leerAjuste = (k, def = '') => { try { return localStorage.getItem(k) ?? def; } catch { return def; } };
+  const guardarAjuste = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+  function enlaceValido(u) {
+    try { const x = new URL(u); return x.protocol === 'https:' && /\.sharepoint\.com$/i.test(x.hostname); } catch { return false; }
+  }
+  const enlaceSp = () => leerAjuste('buscador-enlace-sp');
+
+  async function guardarCache(buffer, nombre, modificado, recibido) {
+    if (leerAjuste('buscador-cache', '1') !== '1') return;
+    try {
+      const db = await abrirDB();
+      const tx = db.transaction('archivo', 'readwrite');
+      tx.objectStore('archivo').put({ buffer, nombre, modificado, recibido }, 'ultimo');
+    } catch { /* sin IndexedDB: los datos solo duran mientras la página esté abierta */ }
+  }
+  async function leerCache() {
+    try {
+      const db = await abrirDB();
+      return await new Promise((ok) => { const r = db.transaction('archivo').objectStore('archivo').get('ultimo'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); });
+    } catch { return null; }
+  }
+  async function borrarCache() {
+    try { const db = await abrirDB(); db.transaction('archivo', 'readwrite').objectStore('archivo').delete('ultimo'); } catch {}
+  }
+
+  /*
+   * Código del favorito. Se ejecuta en la pestaña de SharePoint, por eso no usa nada
+   * de este archivo: recibe la dirección del buscador (B) y el enlace del Excel (L).
+   */
+  async function favoritoEnviar(B, L) {
+    var ORIGEN = new URL(B).origin;
+    function aviso(t, error) {
+      var d = document.getElementById('__buscadorAperturas');
+      if (!d) {
+        d = document.createElement('div');
+        d.id = '__buscadorAperturas';
+        d.style.cssText = 'position:fixed;z-index:2147483647;right:20px;bottom:20px;max-width:380px;padding:12px 16px;border-radius:10px;font:14px "Segoe UI",sans-serif;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.35)';
+        document.body.appendChild(d);
+      }
+      d.style.background = error ? '#b91c1c' : '#9b1437';
+      d.textContent = t;
+    }
+    if (!/\.sharepoint\.com$/i.test(location.hostname)) {
+      if (confirm('«Enviar al buscador» funciona en una pestaña de SharePoint. ¿Abrir ahora el Excel de aperturas?')) location.href = L;
+      return;
+    }
+    // Sin buscador que la haya abierto, se abre uno ya (dentro del clic, para que no lo bloqueen)
+    var destino = null;
+    try { destino = window.opener && !window.opener.closed ? window.opener : null; } catch (e) { destino = null; }
+    var nueva = destino ? null : window.open(B + '#sharepoint', '_blank');
+
+    function entregar(w, msg, segundos) {
+      return new Promise(function (ok) {
+        var listo = false, fin = Date.now() + segundos * 1000;
+        function oir(e) {
+          if (e.origin !== ORIGEN || !e.data) return;
+          if (e.data.tipo === 'buscador-listo' && !listo) { listo = true; w.postMessage(msg, ORIGEN); }
+          if (e.data.tipo === 'excel-recibido') { removeEventListener('message', oir); clearInterval(t); ok(true); }
+        }
+        addEventListener('message', oir);
+        var t = setInterval(function () {
+          if (Date.now() > fin || !w || w.closed) { clearInterval(t); removeEventListener('message', oir); ok(false); return; }
+          if (!listo) { try { w.postMessage({ tipo: 'ping' }, ORIGEN); } catch (e) {} }
+        }, 250);
+      });
+    }
+
+    try {
+      aviso('Leyendo el Excel de SharePoint…');
+      var x = new URL(L), sd = x.searchParams.get('sourcedoc'), D;
+      if (sd) D = x.origin + x.pathname.split('/_layouts/')[0] + '/_layouts/15/download.aspx?UniqueId=' + encodeURIComponent(sd.replace(/[{}]/g, ''));
+      else { x.searchParams.set('download', '1'); D = x.href; }
+      var r = await fetch(D, { credentials: 'include' });
+      if (!r.ok) throw new Error('SharePoint respondió ' + r.status + '. ¿Tienes acceso al archivo?');
+      var buffer = await r.arrayBuffer();
+      var firma = new Uint8Array(buffer, 0, 2);
+      if (firma[0] !== 0x50 || firma[1] !== 0x4b) throw new Error('SharePoint no devolvió el Excel. Recarga la página por si la sesión venció.');
+      var cd = r.headers.get('content-disposition') || '';
+      var m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+      var msg = {
+        tipo: 'excel-aperturas', buffer: buffer,
+        nombre: m ? decodeURIComponent(m[1]) : 'CONTROL APERTURAS TI.xlsx',
+        modificado: Date.parse(r.headers.get('last-modified') || '') || Date.now(),
+      };
+      var ok = destino ? await entregar(destino, msg, 2) : false;
+      if (!ok) {
+        if (!nueva) nueva = window.open(B + '#sharepoint', '_blank');
+        if (!nueva) throw new Error('El navegador bloqueó la ventana del buscador. Permite ventanas emergentes para este sitio y vuelve a pulsar el favorito.');
+        ok = await entregar(nueva, msg, 20);
+      }
+      if (!ok) throw new Error('El buscador no respondió. Ábrelo en ' + B + ' y vuelve a pulsar el favorito.');
+      aviso('✓ Datos enviados al buscador. Ya puedes cerrar esta pestaña.');
+      if (destino) { try { destino.focus(); } catch (e) {} setTimeout(function () { window.close(); }, 1200); }
+    } catch (e) {
+      aviso('No se pudo enviar al buscador: ' + (e.message || e), true);
+    }
+  }
+
+  function codigoFavorito(enlace) {
+    const codigo = '(' + favoritoEnviar.toString() + ')(' + JSON.stringify(urlBuscador) + ',' + JSON.stringify(enlace) + ');void 0';
+    return 'javascript:' + encodeURIComponent(codigo.replace(/\n\s*/g, '\n'));
+  }
+
+  function actualizarBotonesSp() {
+    const hay = enlaceValido(enlaceSp());
+    $('btnActualizarSp').hidden = !hay;
+    $('btnActualizarSp2').hidden = !hay;
+  }
+
+  function prepararDialogoSp() {
+    const enlace = enlaceSp();
+    $('enlaceSp').value = enlace;
+    $('enlaceSpError').hidden = true;
+    $('avisoLocal').hidden = esWeb;
+    $('guardarCache').checked = leerAjuste('buscador-cache', '1') === '1';
+    refrescarFavorito();
+  }
+  function refrescarFavorito() {
+    const enlace = $('enlaceSp').value.trim();
+    const valido = enlaceValido(enlace) && esWeb;
+    const m = $('marcador');
+    m.href = valido ? codigoFavorito(enlace) : '#';
+    m.style.opacity = valido ? '1' : '.45';
+    m.style.pointerEvents = valido ? '' : 'none';
+    $('btnCopiarMarcador').disabled = !valido;
+  }
+
+  function abrirSharePoint() {
+    const enlace = enlaceSp();
+    if (!enlaceValido(enlace)) { prepararDialogoSp(); $('dialogoSp').showModal(); return; }
+    if (!esWeb) { prepararDialogoSp(); $('dialogoSp').showModal(); return; }
+    window.open(enlace, '_blank');
+    aviso('En la pestaña del Excel, pulsa el favorito «Enviar al buscador»', 'bi-send');
+  }
+
+  // Recepción de los datos que envía el favorito desde SharePoint
+  window.addEventListener('message', (e) => {
+    if (!RE_ORIGEN_SP.test(e.origin) || !e.data || !e.source) return;
+    if (e.data.tipo === 'ping') { e.source.postMessage({ tipo: 'buscador-listo' }, e.origin); return; }
+    if (e.data.tipo === 'excel-aperturas' && e.data.buffer instanceof ArrayBuffer) {
+      e.source.postMessage({ tipo: 'excel-recibido' }, e.origin);
+      const archivo = new File([e.data.buffer], String(e.data.nombre || 'CONTROL APERTURAS TI.xlsx'), { lastModified: +e.data.modificado || Date.now() });
+      procesarArchivo(archivo, false, 'sharepoint').then(() => {
+        if (estado.indice) aviso('Datos recibidos de SharePoint', 'bi-cloud-check');
+        if (location.hash === '#sharepoint') history.replaceState(null, '', location.pathname + location.search);
+      });
+      try { window.focus(); } catch {}
+    }
+  });
+
   const soportaVinculo = 'showOpenFilePicker' in window;
 
   async function vincular() {
@@ -138,6 +299,7 @@
 
   async function leerDesdeManejador(silencioso) {
     if (!estado.manejador || estado.leyendo) return;
+    if (silencioso && estado.fuente !== 'local') return; // con datos de SharePoint no se relee el archivo local
     try {
       if ((await estado.manejador.queryPermission({ mode: 'read' })) !== 'granted') return;
       const archivo = await estado.manejador.getFile();
@@ -155,21 +317,33 @@
     }
   }
 
-  async function procesarArchivo(archivo, silencioso) {
+  /**
+   * origen: 'local' (archivo del equipo), 'sharepoint' (recibido del favorito)
+   * o 'cache' (últimos datos guardados de SharePoint, con su fecha de recepción).
+   */
+  async function procesarArchivo(archivo, silencioso, origen = 'local', recibido = Date.now()) {
     estado.leyendo = true;
     if (!silencioso) mostrar('cargando');
     try {
       if (/\.(url|lnk)$/i.test(archivo.name) || !/\.xls[xm]$/i.test(archivo.name)) {
-        throw new Error(`«${archivo.name}» es un acceso directo, no el Excel. En SharePoint abre el menú (⌄) junto al nombre de la carpeta del Excel y elige «Agregar acceso directo a Mis archivos» o «Sincronizar»; luego vincula el .xlsx que aparece dentro de esa carpeta en OneDrive.`);
+        throw new Error(`«${archivo.name}» es un acceso directo, no el Excel. Usa «Conectar con SharePoint» para leer el Excel directamente desde su enlace.`);
       }
       const buffer = await archivo.arrayBuffer();
       const libro = await window.LectorXlsx.leer(buffer);
       estado.indice = construir(libro);
       estado.ultimaModificacion = archivo.lastModified;
+      estado.fuente = origen === 'local' ? 'local' : 'sharepoint';
+      try { localStorage.setItem('buscador-fuente', estado.fuente); } catch {}
+      if (origen === 'sharepoint') guardarCache(buffer, archivo.name, archivo.lastModified, recibido);
+
+      const hora = (ms) => new Date(ms).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
       $('archivoNombre').textContent = archivo.name;
-      $('archivoMeta').textContent = 'Modificado ' + fechaHora(archivo.lastModified) + ' · leído ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
-      $('btnRecargar').hidden = !estado.manejador;
-      $('btnVincular').querySelector('span').textContent = estado.manejador ? 'Cambiar' : 'Vincular archivo';
+      $('archivoMeta').textContent =
+        origen === 'local' ? 'Archivo del equipo · modificado ' + fechaHora(archivo.lastModified) + ' · leído ' + hora(Date.now())
+        : origen === 'sharepoint' ? 'SharePoint · modificado ' + fechaHora(archivo.lastModified) + ' · recibido ' + hora(recibido)
+        : 'Últimos datos de SharePoint, recibidos ' + fechaHora(recibido) + '. Pulsa «Actualizar desde SharePoint» para traer los cambios.';
+      $('btnRecargar').hidden = !(estado.fuente === 'local' && estado.manejador);
+      actualizarBotonesSp();
       prepararFiltros();
       mostrar('datos');
       renderizar();
@@ -587,6 +761,43 @@
   $('btnRecargar').addEventListener('click', () => { estado.ultimaModificacion = 0; leerDesdeManejador(false).then(() => aviso('Excel recargado', 'bi-arrow-clockwise')); });
   $('entradaArchivo').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) procesarArchivo(f, false); e.target.value = ''; });
 
+  // SharePoint
+  const abrirDialogoSp = () => { prepararDialogoSp(); $('dialogoSp').showModal(); };
+  $('btnConectarSp').addEventListener('click', abrirDialogoSp);
+  $('btnConfigSp').addEventListener('click', abrirDialogoSp);
+  $('btnActualizarSp').addEventListener('click', abrirSharePoint);
+  $('btnActualizarSp2').addEventListener('click', abrirSharePoint);
+  $('dialogoSp').addEventListener('click', (e) => {
+    if (e.target.closest('[data-cerrar-dialogo]') || e.target === $('dialogoSp')) $('dialogoSp').close();
+  });
+  $('enlaceSp').addEventListener('input', () => {
+    const v = $('enlaceSp').value.trim();
+    const valido = enlaceValido(v);
+    $('enlaceSpError').hidden = !v || valido;
+    if (valido) guardarAjuste('buscador-enlace-sp', v);
+    refrescarFavorito();
+    actualizarBotonesSp();
+  });
+  $('marcador').addEventListener('click', (e) => {
+    e.preventDefault();
+    aviso('Arrastra este botón a la barra de favoritos; se usa en la pestaña de SharePoint', 'bi-bookmark-star');
+  });
+  $('btnCopiarMarcador').addEventListener('click', async () => {
+    await copiar($('marcador').href);
+    aviso('Código del favorito copiado', 'bi-clipboard-check');
+  });
+  $('guardarCache').addEventListener('change', (e) => {
+    guardarAjuste('buscador-cache', e.target.checked ? '1' : '0');
+    if (!e.target.checked) { borrarCache(); aviso('Se borraron los datos guardados en este equipo', 'bi-trash'); }
+  });
+  $('btnAbrirSp').addEventListener('click', () => {
+    const v = $('enlaceSp').value.trim();
+    if (!enlaceValido(v)) { $('enlaceSpError').hidden = false; $('enlaceSp').focus(); return; }
+    guardarAjuste('buscador-enlace-sp', v);
+    $('dialogoSp').close();
+    abrirSharePoint();
+  });
+
   $('btnMenu').addEventListener('click', () => $('app').classList.add('menu-abierto'));
   $('app').addEventListener('click', (e) => { if (e.target === $('app')) $('app').classList.remove('menu-abierto'); });
 
@@ -638,18 +849,34 @@
     const q = /^#q=(.*)$/.exec(location.hash);
     if (q) { const v = decodeURIComponent(q[1]); $('busqueda').value = v; estado.consulta = v; estado.partes = interpretar(v); }
 
-    if (!soportaVinculo) {
-      $('archivoMeta').textContent = 'Este navegador no puede recordar el archivo: elígelo o arrástralo cada vez (usa Edge o Chrome para vincularlo).';
+    $('archivoNombre').textContent = 'Sin datos cargados';
+    $('archivoMeta').textContent = 'Conecta el Excel desde SharePoint o usa un archivo del equipo.';
+    actualizarBotonesSp();
+
+    // Abierto por el favorito: los datos llegan por mensaje en unos segundos
+    if (location.hash === '#sharepoint') {
+      mostrar('cargando');
+      $('textoCargando').textContent = 'Recibiendo el Excel desde SharePoint…';
+      setTimeout(() => { if (!estado.indice) mostrar('inicial'); }, 25000);
+      return;
     }
     mostrar('inicial');
-    if (!soportaVinculo) return;
 
+    // Últimos datos recibidos de SharePoint (si se eligió recordarlos)
+    if (leerAjuste('buscador-fuente') !== 'local') {
+      const c = await leerCache();
+      if (c && c.buffer && !estado.indice) {
+        await procesarArchivo(new File([c.buffer], c.nombre || 'CONTROL APERTURAS TI.xlsx', { lastModified: c.modificado || Date.now() }), false, 'cache', c.recibido);
+        return;
+      }
+    }
+
+    if (!soportaVinculo) return;
     let m = null;
     try { m = await leerManejador(); } catch { /* sin IndexedDB */ }
     if (!m) return;
     estado.manejador = m;
     $('archivoNombre').textContent = m.name;
-    $('btnVincular').querySelector('span').textContent = 'Cambiar';
     const permiso = await m.queryPermission({ mode: 'read' });
     if (permiso === 'granted') {
       await leerDesdeManejador(false);

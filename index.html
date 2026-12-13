@@ -34,8 +34,10 @@
           <div class="archivo-nombre"><i class="bi bi-file-earmark-spreadsheet"></i><span id="archivoNombre">Sin archivo vinculado</span></div>
           <div class="archivo-meta" id="archivoMeta">Vincula el Excel sincronizado con OneDrive.</div>
           <div class="archivo-acciones">
+            <button type="button" class="btn btn-sm btn-oscuro" id="btnActualizarSp" hidden><i class="bi bi-cloud-arrow-down"></i> Actualizar desde SharePoint</button>
             <button type="button" class="btn btn-sm btn-oscuro" id="btnRecargar" hidden><i class="bi bi-arrow-clockwise"></i> Recargar</button>
-            <button type="button" class="btn btn-sm btn-oscuro" id="btnVincular"><i class="bi bi-link-45deg"></i> <span>Vincular archivo</span></button>
+            <button type="button" class="btn btn-sm btn-oscuro" id="btnConfigSp" title="Conexión con SharePoint"><i class="bi bi-microsoft"></i> SharePoint</button>
+            <button type="button" class="btn btn-sm btn-oscuro" id="btnVincular" title="Usar un archivo del equipo"><i class="bi bi-folder2-open"></i> <span>Archivo</span></button>
           </div>
         </div>
       </div>
@@ -82,22 +84,24 @@
         <button type="button" class="btn btn-excel" id="btnExportar" hidden><i class="bi bi-file-earmark-excel"></i> Exportar resultados</button>
       </div>
 
-      <!-- Sin archivo -->
+      <!-- Sin datos -->
       <section class="tarjeta" id="estadoInicial">
         <div class="vacio-estado">
           <i class="bi bi-cloud-arrow-down"></i>
-          <h2>Vincula el Excel de aperturas</h2>
-          <p>El archivo se lee solo en este navegador; no se sube a ningún servidor.</p>
+          <h2>Conecta el Excel de aperturas</h2>
+          <p>El Excel se lee solo en este navegador, en modo lectura; no se sube a ningún servidor.</p>
           <ol class="pasos">
-            <li>En SharePoint, abre la biblioteca del sitio <strong>AperturasSistemas</strong> y pulsa <strong>Sincronizar</strong>. OneDrive copiará la carpeta en tu PC y la mantendrá al día.</li>
-            <li>En el Explorador de Windows, clic derecho sobre <strong>CONTROL APERTURAS TI.xlsx</strong> → <strong>Mantener siempre en este dispositivo</strong>.</li>
-            <li>Pulsa <strong>Vincular archivo</strong> y elige ese Excel. El buscador lo recordará y leerá la última versión cada vez que lo abras.</li>
+            <li>Pulsa <strong>Conectar con SharePoint</strong>, pega el enlace del Excel y arrastra el botón <strong>Enviar al buscador</strong> a tu barra de favoritos (solo la primera vez).</li>
+            <li>Pulsa <strong>Actualizar desde SharePoint</strong>: se abre el Excel con tu sesión de Microsoft 365.</li>
+            <li>En esa pestaña, haz clic en el favorito <strong>Enviar al buscador</strong>. Los datos llegan aquí al instante.</li>
           </ol>
           <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
-            <button type="button" class="btn btn-primario" id="btnVincular2"><i class="bi bi-link-45deg"></i> Vincular archivo</button>
+            <button type="button" class="btn btn-primario" id="btnConectarSp"><i class="bi bi-microsoft"></i> Conectar con SharePoint</button>
+            <button type="button" class="btn btn-secundario" id="btnActualizarSp2" hidden><i class="bi bi-cloud-arrow-down"></i> Actualizar desde SharePoint</button>
+            <button type="button" class="btn btn-secundario" id="btnVincular2"><i class="bi bi-folder2-open"></i> Usar un archivo del equipo</button>
             <button type="button" class="btn btn-secundario" id="btnReabrir" hidden><i class="bi bi-unlock"></i> Abrir archivo vinculado</button>
           </div>
-          <p style="font-size:12px;margin-top:6px">También puedes arrastrar el Excel a esta ventana.</p>
+          <p style="font-size:12px;margin-top:6px">También puedes arrastrar un Excel a esta ventana.</p>
         </div>
       </section>
 
@@ -172,6 +176,42 @@
   </div>
   <div class="panel-cuerpo" id="panelCuerpo"></div>
 </aside>
+
+<!-- Conexión con SharePoint -->
+<dialog class="dialogo" id="dialogoSp" aria-labelledby="dialogoSpTitulo">
+  <div class="dialogo-cabecera">
+    <h2 id="dialogoSpTitulo"><i class="bi bi-microsoft"></i> Conectar con SharePoint</h2>
+    <button type="button" class="btn-icono" data-cerrar-dialogo aria-label="Cerrar"><i class="bi bi-x-lg"></i></button>
+  </div>
+  <div class="dialogo-cuerpo">
+    <div class="alerta alerta-aviso" id="avisoLocal" hidden>
+      <i class="bi bi-exclamation-triangle"></i>
+      <div>Abriste el buscador como archivo local. Para recibir datos de SharePoint ábrelo desde su dirección web:
+        <a id="enlaceWeb" href="https://nva-15.github.io/Control_Aperturas/" target="_blank" rel="noopener">nva-15.github.io/Control_Aperturas</a></div>
+    </div>
+
+    <p class="paso-titulo"><span>1</span> Enlace del Excel</p>
+    <p class="ayuda-texto">Abre el Excel en SharePoint y copia la dirección de la barra del navegador (o usa <em>Compartir → Copiar vínculo</em>).</p>
+    <input class="campo mono" id="enlaceSp" placeholder="https://bembos.sharepoint.com/:x:/s/AperturasSistemas/…" autocomplete="off" spellcheck="false">
+    <p class="field-error" id="enlaceSpError" hidden>El enlace debe ser de SharePoint (https://…sharepoint.com/…).</p>
+
+    <p class="paso-titulo"><span>2</span> Favorito «Enviar al buscador»</p>
+    <p class="ayuda-texto">Muestra la barra de favoritos con <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> y <strong>arrastra</strong> este botón hasta ella. Solo se hace una vez (si cambias el enlace, vuelve a arrastrarlo).</p>
+    <div class="marcador-caja">
+      <a class="btn btn-acento" id="marcador" href="#" draggable="true"><i class="bi bi-send"></i> Enviar al buscador</a>
+      <button type="button" class="btn btn-sm btn-secundario" id="btnCopiarMarcador"><i class="bi bi-copy"></i> Copiar código</button>
+    </div>
+    <p class="ayuda-texto" style="margin-top:6px">Si no puedes arrastrarlo: crea un favorito cualquiera, edítalo y pega el código copiado en el campo de dirección (URL).</p>
+
+    <p class="paso-titulo"><span>3</span> Traer los datos</p>
+    <p class="ayuda-texto">Pulsa <strong>Actualizar desde SharePoint</strong>. Se abrirá el Excel; en esa pestaña haz clic en el favorito y vuelve aquí. Funciona también si abres el Excel por tu cuenta: el favorito abre el buscador con los datos.</p>
+    <label class="interruptor" style="margin-top:4px"><input type="checkbox" id="guardarCache" checked> Recordar los últimos datos en este equipo (se ven al abrir sin volver a conectar)</label>
+  </div>
+  <div class="dialogo-pie">
+    <button type="button" class="btn btn-secundario" data-cerrar-dialogo>Cerrar</button>
+    <button type="button" class="btn btn-primario" id="btnAbrirSp"><i class="bi bi-cloud-arrow-down"></i> Actualizar desde SharePoint</button>
+  </div>
+</dialog>
 
 <div class="zona-soltar" id="zonaSoltar" hidden><i class="bi bi-file-earmark-arrow-down"></i>&nbsp; Suelta el Excel para leerlo</div>
 <div class="avisos" id="avisos" aria-live="polite"></div>
