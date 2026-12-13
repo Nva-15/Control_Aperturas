@@ -368,8 +368,11 @@
     if (!guardado || p.get('state') !== guardado.st) return false;
     if (p.has('error')) {
       const err = p.get('error');
+      const detalle = p.get('error_description') || err;
       if (!(guardado.silencioso && /login_required|interaction_required|consent_required/.test(err))) {
-        mostrarError('Microsoft no permitió el acceso: ' + (p.get('error_description') || err).split(/\r?\n/)[0]);
+        mostrarError(/consent|access_denied|AADSTS65|AADSTS90094/i.test(err + ' ' + detalle)
+          ? 'Falta la aprobación de un administrador de Microsoft 365 para la aplicación «Buscador de Aperturas TI» (permiso de solo lectura Files.Read.All). Mientras tanto puedes usar el favorito «Enviar al buscador».'
+          : 'Microsoft no permitió el acceso: ' + detalle.split(/\r?\n/)[0]);
       }
       return false;
     }
