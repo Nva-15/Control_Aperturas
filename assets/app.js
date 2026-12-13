@@ -128,7 +128,9 @@
   function enlaceValido(u) {
     try { const x = new URL(u); return x.protocol === 'https:' && /\.sharepoint\.com$/i.test(x.hostname); } catch { return false; }
   }
-  const enlaceSp = () => leerAjuste('buscador-enlace-sp');
+  // Enlace del Excel «CONTROL APERTURAS TI» (solo abre para cuentas de NGR con acceso). Se puede cambiar en «Enlace».
+  const ENLACE_PREDETERMINADO = 'https://bembos.sharepoint.com/:x:/s/AperturasSistemas/cQrZPmYkIQbES61UY0P5xdI7EgUDbZcw4jH_Oo0ayoA5pFPBMA';
+  const enlaceSp = () => leerAjuste('buscador-enlace-sp') || ENLACE_PREDETERMINADO;
 
   async function guardarCache(buffer, nombre, modificado, recibido) {
     if (leerAjuste('buscador-cache', '1') !== '1') return;
@@ -228,7 +230,7 @@
 
   function actualizarBotonesSp() {
     const hay = enlaceValido(enlaceSp());
-    $('btnActualizarSp').hidden = !hay;
+    $('btnActualizarSp').hidden = !hay || msVinculado();
     $('btnActualizarSp2').hidden = !hay;
   }
 
@@ -301,15 +303,10 @@
   const guardarSesionMs = (s) => { try { if (s) localStorage.setItem('buscador-ms', JSON.stringify(s)); else localStorage.removeItem('buscador-ms'); } catch {} };
   const msVinculado = () => !!leerSesionMs();
 
-  async function iniciarSesionMs(silencioso = false) {
-    if (!msDisponible) {
-      aviso('El inicio de sesión con Microsoft funciona desde https://nva-15.github.io/Control_Aperturas/', 'bi-exclamation-triangle');
-      return;
-    }
+  async function urlAutorizacionMs(silencioso) {
     const verificador = aleatorio(48);
     const reto = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verificador)));
     const st = aleatorio(16);
-    sessionStorage.setItem('buscador-ms-pkce', JSON.stringify({ verificador, st, silencioso }));
     const p = new URLSearchParams({
       client_id: MS.cliente, response_type: 'code', response_mode: 'query', redirect_uri: MS.redireccion,
       scope: MS.alcance, state: st, code_challenge: reto, code_challenge_method: 'S256',
@@ -317,7 +314,50 @@
     const s = leerSesionMs();
     if (s && s.usuario) p.set('login_hint', s.usuario);
     if (silencioso) p.set('prompt', 'none');
-    location.assign(`${msAutoridad}/authorize?${p}`);
+    return { url: `${msAutoridad}/authorize?${p}`, verificador, st };
+  }
+
+  async function iniciarSesionMs(silencioso = false) {
+    if (!msDisponible) {
+      aviso('El inicio de sesión con Microsoft funciona desde https://nva-15.github.io/Control_Aperturas/', 'bi-exclamation-triangle');
+      return;
+    }
+    const { url, verificador, st } = await urlAutorizacionMs(silencioso);
+    sessionStorage.setItem('buscador-ms-pkce', JSON.stringify({ verificador, st, silencioso }));
+    location.assign(url);
+  }
+
+  /*
+   * Comprueba en segundo plano (marco oculto, sin pantallas) si ya se puede usar
+   * Microsoft 365: si TI aprobó la aplicación y hay sesión de Microsoft en el navegador,
+   * se conecta sola. Si no, no muestra nada y se sigue con el favorito.
+   * Como mucho una vez cada 4 horas.
+   */
+  async function comprobarMsEnSegundoPlano() {
+    if (!msDisponible || msVinculado()) return false;
+    if (Date.now() - +leerAjuste('buscador-ms-comprobado', '0') < 4 * 3600e3) return false;
+    guardarAjuste('buscador-ms-comprobado', String(Date.now()));
+    const { url, verificador, st } = await urlAutorizacionMs(true);
+    const marco = document.createElement('iframe');
+    marco.hidden = true;
+    marco.title = 'Comprobación de Microsoft 365';
+    marco.src = url;
+    document.body.append(marco);
+    const resp = await new Promise((resolver) => {
+      const inicio = Date.now();
+      const t = setInterval(() => {
+        let q = '';
+        try { if (marco.contentWindow.location.origin === location.origin) q = marco.contentWindow.location.search; } catch { /* aún en Microsoft */ }
+        if (/[?&](code|error)=/.test(q)) { clearInterval(t); resolver(new URLSearchParams(q)); }
+        else if (Date.now() - inicio > 15000) { clearInterval(t); resolver(null); }
+      }, 250);
+    });
+    marco.remove();
+    if (!resp || resp.get('state') !== st || !resp.get('code')) return false;
+    try {
+      await pedirTokenMs({ grant_type: 'authorization_code', code: resp.get('code'), redirect_uri: MS.redireccion, code_verifier: verificador });
+      return true;
+    } catch { return false; }
   }
 
   async function pedirTokenMs(campos) {
@@ -449,6 +489,8 @@
     const s = leerSesionMs();
     $('btnMs').innerHTML = vinculado ? '<i class="bi bi-arrow-clockwise"></i> Actualizar' : '<i class="bi bi-microsoft"></i> Microsoft 365';
     $('btnMs').title = vinculado ? 'Traer ahora la última versión del Excel' : 'Iniciar sesión con Microsoft 365';
+    $('btnMs').hidden = !vinculado;                 // antes de la aprobación de TI se usa el favorito
+    $('btnActualizarSp').hidden = vinculado;
     $('msCuenta').hidden = !vinculado;
     $('btnSalirMs').hidden = !vinculado;
     $('msUsuario').textContent = s && (s.nombre || s.usuario) ? (s.nombre || s.usuario) : 'tu cuenta';
@@ -1008,6 +1050,7 @@
     const valido = enlaceValido(v);
     $('enlaceSpError').hidden = !v || valido;
     if (valido) guardarAjuste('buscador-enlace-sp', v);
+    else if (!v) { try { localStorage.removeItem('buscador-enlace-sp'); } catch {} } // vacío = enlace predeterminado
     refrescarFavorito();
     actualizarBotonesSp();
   });
@@ -1083,7 +1126,6 @@
   // Microsoft 365
   const usarMs = () => (msVinculado() ? cargarDesdeMicrosoft(false) : (enlaceValido(enlaceSp()) ? iniciarSesionMs(false) : cargarDesdeMicrosoft(false)));
   $('btnMs').addEventListener('click', usarMs);
-  $('btnMs2').addEventListener('click', usarMs);
   $('btnMsDialogo').addEventListener('click', () => {
     const v = $('enlaceSp').value.trim();
     if (!enlaceValido(v)) { $('enlaceSpError').hidden = false; $('enlaceSp').focus(); return; }
@@ -1092,12 +1134,15 @@
     usarMs();
   });
   $('btnSalirMs').addEventListener('click', cerrarSesionMs);
+  $('btnCambiarEnlace').addEventListener('click', () => { prepararDialogoSp(); $('dialogoSp').showModal(); $('enlaceSp').select(); });
 
   /* ============================================================
      Inicio
      ============================================================ */
 
   (async function iniciar() {
+    // Dentro del marco oculto de la comprobación de Microsoft: no hacer nada (la página principal lee la respuesta)
+    if (window !== window.top) return;
     pintarIconoTema();
     try { const v = localStorage.getItem('buscador-vista'); if (VISTAS.some((x) => x.id === v)) estado.vista = v; } catch {}
     const q = /^#q=(.*)$/.exec(location.hash);
@@ -1122,7 +1167,7 @@
     if (location.hash === '#sharepoint') {
       mostrar('cargando');
       $('textoCargando').textContent = 'Recibiendo el Excel desde SharePoint…';
-      setTimeout(() => { if (!estado.indice) mostrar('inicial'); }, 25000);
+      setTimeout(() => { if (!estado.indice) mostrarError('No llegaron datos desde SharePoint. Revisa que el Excel abra con tu cuenta; si el enlace cambió, cámbialo aquí.'); }, 25000);
       return;
     }
     mostrar('inicial');
@@ -1145,7 +1190,16 @@
         await iniciarSesionMs(true); // vuelve en un instante si la sesión de Microsoft sigue abierta
         return;
       }
-      if (!estado.indice) aviso('Pulsa «Iniciar sesión con Microsoft 365» para cargar el Excel', 'bi-microsoft');
+      if (!estado.indice) aviso('Pulsa «Actualizar desde SharePoint» para cargar el Excel', 'bi-cloud-arrow-down');
+      return;
+    }
+
+    // ¿TI ya aprobó la aplicación? Se comprueba sin mostrar nada; si sí, se conecta y carga sola
+    if (await comprobarMsEnSegundoPlano()) {
+      guardarAjuste('buscador-fuente', 'microsoft');
+      actualizarBotonesMs();
+      await cargarDesdeMicrosoft(!!estado.indice);
+      if (estado.indice) aviso('Conectado con Microsoft 365: el Excel se carga y actualiza solo', 'bi-cloud-check');
       return;
     }
     if (estado.indice) return;

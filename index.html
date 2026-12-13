@@ -38,7 +38,7 @@
             <button type="button" class="btn btn-sm btn-oscuro" id="btnMs"><i class="bi bi-microsoft"></i> Microsoft 365</button>
             <button type="button" class="btn btn-sm btn-oscuro" id="btnActualizarSp" hidden><i class="bi bi-cloud-arrow-down"></i> Actualizar desde SharePoint</button>
             <button type="button" class="btn btn-sm btn-oscuro" id="btnRecargar" hidden><i class="bi bi-arrow-clockwise"></i> Recargar</button>
-            <button type="button" class="btn btn-sm btn-oscuro" id="btnConfigSp" title="Conexión con SharePoint"><i class="bi bi-microsoft"></i> SharePoint</button>
+            <button type="button" class="btn btn-sm btn-oscuro" id="btnConfigSp" title="Ver o cambiar el enlace del Excel y el favorito"><i class="bi bi-link-45deg"></i> Enlace</button>
             <button type="button" class="btn btn-sm btn-oscuro" id="btnVincular" title="Usar un archivo del equipo"><i class="bi bi-folder2-open"></i> <span>Archivo</span></button>
           </div>
         </div>
@@ -93,13 +93,13 @@
           <h2>Conecta el Excel de aperturas</h2>
           <p>El Excel se lee solo en este navegador, en modo lectura; no se sube a ningún servidor.</p>
           <ol class="pasos">
-            <li>Pulsa <strong>Iniciar sesión con Microsoft 365</strong> y entra con tu cuenta de NGR (la primera vez te pide el enlace del Excel).</li>
-            <li>Listo: cada vez que abras esta página el Excel se carga solo, y mientras esté abierta revisa los cambios cada minuto.</li>
+            <li>Solo la primera vez: pulsa <strong>Instalar favorito</strong> y arrastra el botón <strong>Enviar al buscador</strong> a tu barra de favoritos.</li>
+            <li>Pulsa <strong>Actualizar desde SharePoint</strong>: se abre el Excel con tu cuenta. Ahí haz clic en el favorito; la pestaña se cierra sola y los datos aparecen aquí.</li>
           </ol>
+          <p style="font-size:12px;margin:0">Los datos quedan guardados en este equipo y se ven al instante la próxima vez. Cuando TI apruebe el acceso de Microsoft 365, la página se conectará sola y el Excel se cargará sin clics.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
-            <button type="button" class="btn btn-primario" id="btnMs2"><i class="bi bi-microsoft"></i> Iniciar sesión con Microsoft 365</button>
-            <button type="button" class="btn btn-secundario" id="btnConectarSp"><i class="bi bi-bookmark-star"></i> Usar el favorito de SharePoint</button>
-            <button type="button" class="btn btn-secundario" id="btnActualizarSp2" hidden><i class="bi bi-cloud-arrow-down"></i> Actualizar desde SharePoint</button>
+            <button type="button" class="btn btn-primario" id="btnActualizarSp2"><i class="bi bi-cloud-arrow-down"></i> Actualizar desde SharePoint</button>
+            <button type="button" class="btn btn-secundario" id="btnConectarSp"><i class="bi bi-bookmark-star"></i> Instalar favorito</button>
             <button type="button" class="btn btn-secundario" id="btnVincular2"><i class="bi bi-folder2-open"></i> Usar un archivo del equipo</button>
             <button type="button" class="btn btn-secundario" id="btnReabrir" hidden><i class="bi bi-unlock"></i> Abrir archivo vinculado</button>
           </div>
@@ -113,7 +113,9 @@
       </section>
 
       <div class="alerta alerta-error" id="estadoError" hidden style="margin-bottom:16px">
-        <i class="bi bi-exclamation-octagon"></i><div id="textoError"></div>
+        <i class="bi bi-exclamation-octagon"></i>
+        <div style="flex:1"><div id="textoError"></div>
+          <button type="button" class="btn btn-sm btn-secundario" id="btnCambiarEnlace" style="margin-top:8px"><i class="bi bi-link-45deg"></i> Cambiar enlace del Excel</button></div>
       </div>
 
       <!-- Resultados -->
